@@ -109,8 +109,8 @@ export class MemStorage implements IStorage {
     const recommendation: Recommendation = { 
       id,
       input_movie: insertRecommendation.input_movie,
-      recommended_movies: insertRecommendation.recommended_movies,
-      similarity_scores: insertRecommendation.similarity_scores,
+      recommended_movies: insertRecommendation.recommended_movies as string[],
+      similarity_scores: insertRecommendation.similarity_scores as number[],
       created_at: new Date().toISOString()
     };
     this.recommendations.set(id, recommendation);
@@ -153,8 +153,8 @@ export class MemStorage implements IStorage {
     // Store the recommendation
     await this.createRecommendation({
       input_movie: inputMovie,
-      recommended_movies: topRecommendations.map(r => r.movie.id),
-      similarity_scores: topRecommendations.map(r => r.similarity_score)
+      recommended_movies: topRecommendations.map(r => r.movie.id) as string[],
+      similarity_scores: topRecommendations.map(r => r.similarity_score) as number[]
     });
 
     return {
