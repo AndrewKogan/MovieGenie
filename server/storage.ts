@@ -1,6 +1,8 @@
-import { type User, type InsertUser, type Movie, type InsertMovie, type Recommendation, type InsertRecommendation, type MovieRecommendation, type RecommendationResponse } from "@shared/schema";
+import { type User, type InsertUser, type Movie, type InsertMovie, type Recommendation, type InsertRecommendation, type MovieRecommendation, type RecommendationResponse, movies, recommendations } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { netflixMovies } from "./data/netflix-dataset";
+import { db } from "./db";
+import { eq, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -19,127 +21,143 @@ export interface IStorage {
   getRecommendationsByInputMovie(inputMovie: string): Promise<Recommendation[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private movies: Map<string, Movie>;
-  private recommendations: Map<string, Recommendation>;
-
+export class DatabaseStorage implements IStorage {
   constructor() {
-    this.users = new Map();
-    this.movies = new Map();
-    this.recommendations = new Map();
-    
-    // Initialize with Netflix dataset
+    // Initialize movies in database if needed
     this.initializeMovies();
   }
 
-  private initializeMovies() {
-    netflixMovies.forEach((movieData) => {
-      const id = randomUUID();
-      const movie: Movie = { ...movieData, id };
-      this.movies.set(id, movie);
-    });
+  private async initializeMovies() {
+    try {
+      // Check if movies already exist
+      const existingMovies = await db.select().from(movies).limit(1);
+      if (existingMovies.length === 0) {
+        // Insert Netflix dataset into database
+        const movieData = netflixMovies.map((movieData) => ({
+          id: randomUUID(),
+          ...movieData
+        }));
+        await db.insert(movies).values(movieData);
+      }
+    } catch (error) {
+      console.error('Error initializing movies:', error);
+    }
   }
 
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    // Note: User functionality not implemented yet in this phase
+    return undefined;
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    // Note: User functionality not implemented yet in this phase
+    return undefined;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+    // Note: User functionality not implemented yet in this phase
+    throw new Error("User creation not implemented yet");
   }
 
   async getAllMovies(): Promise<Movie[]> {
-    return Array.from(this.movies.values());
+    try {
+      return await db.select().from(movies);
+    } catch (error) {
+      console.error('Error getting all movies:', error);
+      return [];
+    }
   }
 
   async getMovieById(id: string): Promise<Movie | undefined> {
-    return this.movies.get(id);
+    try {
+      const [movie] = await db.select().from(movies).where(eq(movies.id, id));
+      return movie || undefined;
+    } catch (error) {
+      console.error('Error getting movie by id:', error);
+      return undefined;
+    }
   }
 
   async getMovieByTitle(title: string): Promise<Movie | undefined> {
-    return Array.from(this.movies.values()).find(
-      (movie) => movie.title.toLowerCase() === title.toLowerCase()
-    );
+    try {
+      const [movie] = await db.select().from(movies).where(eq(movies.title, title));
+      return movie || undefined;
+    } catch (error) {
+      console.error('Error getting movie by title:', error);
+      return undefined;
+    }
   }
 
   async searchMovies(query: string): Promise<Movie[]> {
-    const searchTerm = query.toLowerCase();
-    return Array.from(this.movies.values()).filter(
-      (movie) => 
-        movie.title.toLowerCase().includes(searchTerm) ||
-        movie.description?.toLowerCase().includes(searchTerm) ||
-        movie.director?.toLowerCase().includes(searchTerm) ||
-        movie.cast?.some(actor => actor.toLowerCase().includes(searchTerm))
-    );
+    try {
+      const searchTerm = `%${query.toLowerCase()}%`;
+      return await db.select().from(movies).where(
+        or(
+          ilike(movies.title, searchTerm),
+          ilike(movies.description, searchTerm),
+          ilike(movies.director, searchTerm)
+        )
+      );
+    } catch (error) {
+      console.error('Error searching movies:', error);
+      return [];
+    }
   }
 
   async createMovie(insertMovie: InsertMovie): Promise<Movie> {
-    const id = randomUUID();
-    const movie: Movie = { 
-      id,
-      title: insertMovie.title,
-      director: insertMovie.director || null,
-      cast: insertMovie.cast || null,
-      country: insertMovie.country || null,
-      date_added: insertMovie.date_added || null,
-      release_year: insertMovie.release_year || null,
-      rating: insertMovie.rating || null,
-      duration: insertMovie.duration || null,
-      listed_in: insertMovie.listed_in || null,
-      description: insertMovie.description || null,
-      type: insertMovie.type || null,
-      imdb_score: insertMovie.imdb_score || null
-    };
-    this.movies.set(id, movie);
-    return movie;
+    try {
+      const id = randomUUID();
+      const [movie] = await db.insert(movies).values({
+        id,
+        ...insertMovie
+      }).returning();
+      return movie;
+    } catch (error) {
+      console.error('Error creating movie:', error);
+      throw error;
+    }
   }
 
   async createRecommendation(insertRecommendation: InsertRecommendation): Promise<Recommendation> {
-    const id = randomUUID();
-    const recommendation: Recommendation = { 
-      id,
-      input_movie: insertRecommendation.input_movie,
-      recommended_movies: insertRecommendation.recommended_movies as string[],
-      similarity_scores: insertRecommendation.similarity_scores as number[],
-      created_at: new Date().toISOString()
-    };
-    this.recommendations.set(id, recommendation);
-    return recommendation;
+    try {
+      const [recommendation] = await db.insert(recommendations).values({
+        input_movie: insertRecommendation.input_movie,
+        recommended_movies: insertRecommendation.recommended_movies as string[],
+        similarity_scores: insertRecommendation.similarity_scores as number[]
+      }).returning();
+      return recommendation;
+    } catch (error) {
+      console.error('Error creating recommendation:', error);
+      throw error;
+    }
   }
 
   async getRecommendationsByInputMovie(inputMovie: string): Promise<Recommendation[]> {
-    return Array.from(this.recommendations.values()).filter(
-      (rec) => rec.input_movie.toLowerCase() === inputMovie.toLowerCase()
-    );
+    try {
+      return await db.select().from(recommendations).where(eq(recommendations.input_movie, inputMovie));
+    } catch (error) {
+      console.error('Error getting recommendations by input movie:', error);
+      return [];
+    }
   }
 
   // Content-based recommendation algorithm
   async getRecommendations(inputMovie: string): Promise<RecommendationResponse> {
-    const movies = await this.getAllMovies();
+    const allMovies = await this.getAllMovies();
     const targetMovie = await this.getMovieByTitle(inputMovie);
     
     if (!targetMovie) {
       throw new Error(`Movie "${inputMovie}" not found in our database`);
     }
 
-    const recommendations: MovieRecommendation[] = [];
+    const recommendationList: MovieRecommendation[] = [];
     
-    movies.forEach((movie) => {
+    allMovies.forEach((movie) => {
       if (movie.id === targetMovie.id) return; // Skip the input movie itself
       
       const similarity = this.calculateSimilarity(targetMovie, movie);
       if (similarity > 0.1) { // Only include movies with meaningful similarity
-        recommendations.push({
+        recommendationList.push({
           movie,
           similarity_score: similarity
         });
@@ -147,8 +165,8 @@ export class MemStorage implements IStorage {
     });
 
     // Sort by similarity score and take top 5
-    recommendations.sort((a, b) => b.similarity_score - a.similarity_score);
-    const topRecommendations = recommendations.slice(0, 5);
+    recommendationList.sort((a, b) => b.similarity_score - a.similarity_score);
+    const topRecommendations = recommendationList.slice(0, 5);
 
     // Store the recommendation
     await this.createRecommendation({
@@ -160,7 +178,7 @@ export class MemStorage implements IStorage {
     return {
       input_movie: inputMovie,
       recommendations: topRecommendations,
-      total_found: recommendations.length
+      total_found: recommendationList.length
     };
   }
 
@@ -216,4 +234,4 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
